@@ -3,25 +3,16 @@ using Microsoft.Extensions.Logging;
 
 namespace ConfigVault.Application;
 
-public class ApproveConfigVersionHandler
+public class ApproveConfigVersionHandler(IConfigVersionRepository _repository, ILogger<ApproveConfigVersionHandler> _logger, TimeProvider _provider)
 {
-    private readonly IConfigVersionRepository _repository;
-    private readonly ILogger<ApproveConfigVersionHandler> _logger;
-
-    public ApproveConfigVersionHandler(IConfigVersionRepository repository, ILogger<ApproveConfigVersionHandler> logger)
-    {
-        _repository = repository;
-        _logger = logger;
-    }
-
-    public void Handle(ApproveConfigVersionCommand command)
+    public async Task Handle(ApproveConfigVersionCommand command, CancellationToken ct = default)
     {
         _logger.LogInformation(
             "Handling ApproveConfigVersion for {ConfigVersionId}",
             command.ConfigVersionId
         );
 
-        var version = _repository.Get(command.ConfigVersionId);
+        var version = await _repository.Get(command.ConfigVersionId, ct);
 
         if (version is null)
         {
@@ -33,9 +24,9 @@ public class ApproveConfigVersionHandler
             throw new DomainException($"Config version {command.ConfigVersionId} not found.");
         }
 
-        version.Approve();
-        _repository.Save(version);
-        
+        version.Approve(_provider.GetUtcNow());
+        await _repository.SaveChanges(ct);
+
         _logger.LogInformation(
             "Config version {ConfigVersionId} approved successfully",
             command.ConfigVersionId

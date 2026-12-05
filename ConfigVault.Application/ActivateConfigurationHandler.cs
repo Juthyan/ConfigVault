@@ -1,29 +1,18 @@
 using ConfigVault.Domain;
 using Microsoft.Extensions.Logging;
 
-
 namespace ConfigVault.Application;
 
-public class ActivateConfigVersionHandler
+public class ActivateConfigVersionHandler(IConfigVersionRepository _repository, ILogger<ActivateConfigVersionHandler> _logger, TimeProvider _provider)
 {
-    private readonly IConfigVersionRepository _repository;
-
-    private readonly ILogger<ActivateConfigVersionHandler> _logger;
-
-    public ActivateConfigVersionHandler(IConfigVersionRepository repository, ILogger<ActivateConfigVersionHandler> logger)
-    {
-        _repository = repository;
-        _logger = logger;
-    }
-
-    public void Handle(ActivateConfigVersionCommand command)
+    public async Task Handle(ActivateConfigVersionCommand command, CancellationToken ct = default)
     {
         _logger.LogInformation(
             "Handling ActivateConfigVersion for {ConfigVersionId}",
             command.ConfigVersionId
         );
 
-        var version = _repository.Get(command.ConfigVersionId);
+        var version = await _repository.Get(command.ConfigVersionId, ct);
 
         if (version is null)
         {
@@ -35,8 +24,8 @@ public class ActivateConfigVersionHandler
             throw new DomainException($"Config version {command.ConfigVersionId} not found.");
         }
 
-        version.Activate();
-        _repository.Save(version);
+        version.Activate(_provider.GetUtcNow());
+        await _repository.SaveChanges(ct);
 
         _logger.LogInformation(
             "Config version {ConfigVersionId} activated successfully",

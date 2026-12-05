@@ -1,45 +1,66 @@
-﻿namespace ConfigVault.Application.Tests;
+﻿
+namespace ConfigVault.Application.Tests;
 
 using ConfigVault.Domain;
 using ConfigVault.Application;
 using Microsoft.Extensions.Logging.Abstractions;
-
+using Microsoft.Extensions.Time.Testing;
 using ConfigVault.Infrastructure.Repositories;
 
 public class ActivateConfigVersionHandlerTests
 {
     [Fact]
-    public void Handle_Activates_And_Saves_ConfigVersion()
+    public async Task Handle_Activates_And_Saves_ConfigVersion()
     {
         var repo = new InMemoryConfigVersionRepository();
         var logger = NullLogger<ActivateConfigVersionHandler>.Instance;
 
-        var id = Guid.NewGuid();
+        var activatedAt = new DateTimeOffset(
+            2026, 1, 1, 14, 0, 0, TimeSpan.Zero);
 
-        var version = new ConfigVersion(id);
-        version.Approve();
+        var timeProvider = new FakeTimeProvider(activatedAt);
 
-        repo.Save(version);
+        var createdAt = activatedAt.AddHours(-2);
 
-        var handler = new ActivateConfigVersionHandler(repo, logger);
-        var command = new ActivateConfigVersionCommand(id);
+        var version = ConfigVersion.CreateDraft(
+            "sentinel.camera.health",
+            """{"enabled": true}""",
+            createdAt,
+            1);
 
-        handler.Handle(command);
+        version.Approve(activatedAt.AddHours(-1));
 
-        var updated = repo.Get(id);
+        await repo.Add(version);
+
+        var handler = new ActivateConfigVersionHandler(
+            repo, logger, timeProvider);
+
+        var command = new ActivateConfigVersionCommand(version.Id);
+
+        await handler.Handle(command);
+
+        var updated = await repo.Get(version.Id);
 
         Assert.NotNull(updated);
         Assert.Equal(ConfigStatus.Active, updated!.Status);
+        Assert.Equal(activatedAt, updated.ActivatedAt);
     }
 
     [Fact]
-    public void Handle_Throws_When_ConfigVersion_Not_Found()
+    public async Task Handle_Throws_When_ConfigVersion_Not_Found()
     {
         var repo = new InMemoryConfigVersionRepository();
         var logger = NullLogger<ActivateConfigVersionHandler>.Instance;
-        var handler = new ActivateConfigVersionHandler(repo, logger);
+
+        var timeProvider = new FakeTimeProvider(
+            DateTimeOffset.UtcNow);
+
+        var handler = new ActivateConfigVersionHandler(
+            repo, logger, timeProvider);
+
         var command = new ActivateConfigVersionCommand(Guid.NewGuid());
 
-        Assert.Throws<DomainException>(() => handler.Handle(command));
+        await Assert.ThrowsAsync<DomainException>(
+            () => handler.Handle(command));
     }
 }
