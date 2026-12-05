@@ -16,17 +16,21 @@ builder.Services.AddDbContext<ConfigVaultDbContext>(options =>
 builder.Services.AddScoped<IConfigVersionRepository, EfCoreConfigVersionRepository>();
 builder.Services.AddScoped<ApproveConfigVersionHandler>();
 builder.Services.AddScoped<ActivateConfigVersionHandler>();
+builder.Services.AddScoped<CreateDraftConfigurationCommandHandler>();
+builder.Services.AddSingleton<TimeProvider>();
 
 var app = builder.Build();
 
-app.MapPost("/config-versions", (CreateConfigVersionRequest request, IConfigVersionRepository repo) =>
+app.MapPost("/config-versions/draft", async (
+    CreateDraftConfigurationCommandHandler handler,
+    CreateConfigVersionRequest request,
+    CancellationToken ct
+) =>
 {
     try
     {
-        var version = ConfigVersion.CreateDraft(
-            request.Key, request.Content, DateTimeOffset.UtcNow);
-
-        repo.Save(version);
+        var command = new CreateDraftConfigurationCommand(request.Key, request.Content);
+        var version = await handler.Handle(command, ct);
 
         var response = new ConfigVersionResponse(version.Id, version.Status.ToString());
         return Results.Created($"/config-versions/{version.Id}", response);
@@ -37,12 +41,12 @@ app.MapPost("/config-versions", (CreateConfigVersionRequest request, IConfigVers
     }
 });
 
-app.MapPost("/config-versions/{id:guid}/approve", (Guid id, ApproveConfigVersionHandler handler) =>
+app.MapPost("/config-versions/{id:guid}/approve", async (Guid id, ApproveConfigVersionHandler handler, CancellationToken ct) =>
 {
     try
     {
         var command = new ApproveConfigVersionCommand(id);
-        handler.Handle(command);
+        await handler.Handle(command, ct);
         return Results.NoContent();
     }
     catch (DomainException ex)
@@ -51,12 +55,12 @@ app.MapPost("/config-versions/{id:guid}/approve", (Guid id, ApproveConfigVersion
     }
 });
 
-app.MapPost("/config-versions/{id:guid}/activate", (Guid id, ActivateConfigVersionHandler handler) =>
+app.MapPost("/config-versions/{id:guid}/activate", async (Guid id, ActivateConfigVersionHandler handler, CancellationToken ct) =>
 {
     try
     {
         var command = new ActivateConfigVersionCommand(id);
-        handler.Handle(command);
+        await handler.Handle(command, ct);
         return Results.NoContent();
     }
     catch (DomainException ex)
@@ -65,9 +69,9 @@ app.MapPost("/config-versions/{id:guid}/activate", (Guid id, ActivateConfigVersi
     }
 });
 
-app.MapGet("/config-versions/{id:guid}", (Guid id, IConfigVersionRepository repo) =>
+app.MapGet("/config-versions/{id:guid}", async (Guid id, IConfigVersionRepository repo, CancellationToken ct) =>
 {
-    var version = repo.Get(id);
+    var version = await repo.Get(id, ct);
 
     if (version is null)
     {

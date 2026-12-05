@@ -6,5 +6,5 @@ public enum ConfigStatus
     Approved,
     Active,
     Archived,
-    rejected
+    Rejected
 }

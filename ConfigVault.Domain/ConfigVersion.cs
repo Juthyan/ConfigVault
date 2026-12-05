@@ -25,41 +25,52 @@ public class ConfigVersion
     public void Approve(DateTimeOffset at)
     {
         if (Status != ConfigStatus.Draft)
-            throw new DomainException("Seule une version en Draft peut être approuvée.");
+            throw new DomainException("Only a Draft version can be approved.");
 
         if (at < CreatedAt)
-            throw new DomainException("La date d'approbation ne peut pas précéder la création.");
+            throw new DomainException("Approval date cannot be earlier than the creation date.");
 
         Status = ConfigStatus.Approved;
         ApprovedAt = at;
     }
 
-    public void Activate()
+    public void Activate(DateTimeOffset at)
     {
         if (Status != ConfigStatus.Approved)
             throw new DomainException("A configuration must be approved before activation.");
 
+        if (at < ApprovedAt)
+            throw new DomainException("Activation date cannot be earlier than the approval date.");
+
         Status = ConfigStatus.Active;
+        ActivatedAt = at;
     }
 
-    public void Archive()
+    public void Archive(DateTimeOffset at)
     {
         if (Status != ConfigStatus.Active)
             throw new DomainException("Only active configurations can be archived.");
 
+        if (at < ActivatedAt)
+            throw new DomainException("Archive date cannot be earlier than the activation date.");
+
         Status = ConfigStatus.Archived;
+        ArchivedAt = at;
     }
 
-    public void Rejected()
+    public void Reject()
     {
+        if (Status != ConfigStatus.Active)
+            throw new DomainException("Only active configurations can be archived.");
 
+        Status = ConfigStatus.Rejected;
     }
-
     public static ConfigVersion CreateDraft(
-        string key, string content, DateTimeOffset createdAt)
+        string key, string content, DateTimeOffset createdAt, int versionNumber = 0)
     {
         ValidateKey(key);
         ValidateContent(content);
+        ValidateVersionNumber(versionNumber);
 
         return new ConfigVersion
         {
@@ -67,7 +78,8 @@ public class ConfigVersion
             Key = key,
             Content = content,
             Status = ConfigStatus.Draft,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            VersionNumber = versionNumber
         };
     }
 
@@ -99,12 +111,12 @@ public class ConfigVersion
     private static void ValidateContent(string content)
     {
         if (string.IsNullOrWhiteSpace(content))
-            throw new DomainException("Le contenu est obligatoire.");
+            throw new DomainException("Content is required.");
 
         var byteCount = Encoding.UTF8.GetByteCount(content);
         if (byteCount > MaxContentBytes)
             throw new DomainException(
-                $"Le contenu fait {byteCount} octets, la limite est de {MaxContentBytes}.");
+                $"Content is {byteCount} bytes; the limit is {MaxContentBytes}.");
 
         JsonDocument document;
         try
@@ -113,18 +125,18 @@ public class ConfigVersion
         }
         catch (JsonException)
         {
-            throw new DomainException("Le contenu n'est pas un JSON valide.");
+            throw new DomainException("Content is not valid JSON.");
         }
 
         using (document)
         {
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new DomainException(
-                    "Le contenu doit être un objet JSON (entre accolades).");
+                    "Content must be a JSON object (enclosed in braces).");
 
             if (!document.RootElement.EnumerateObject().Any())
                 throw new DomainException(
-                    "Le contenu ne peut pas être un objet vide.");
+                    "Content cannot be an empty object.");
         }
     }
 }

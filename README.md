@@ -2,46 +2,124 @@
 
 ## Purpose
 
-ConfigVault is a backend-focused project built to practice **clean architecture**, **domain-driven design**, and **explicit state management**.
+ConfigVault is a backend-focused project built to practice **Clean Architecture**, **Domain-Driven Design (DDD)**, and **explicit state management** using C# and .NET.
 
-The goal is to model a **configuration lifecycle** where invalid transitions are impossible by design, and where business rules are enforced at the **domain level**, not in the API.
+The project models a configuration versioning system where configuration changes follow a controlled lifecycle. Business rules are enforced within the domain model rather than being scattered across API endpoints or infrastructure code.
 
-This project is intentionally small and focused on **correctness and predictability**, not feature count.
+The objective is to build a small but reliable system that emphasizes **correctness, traceability, and predictable behavior** over feature count.
 
 ---
 
 ## Problem
 
-In real systems, configuration changes are risky:
-- activating an unvalidated configuration can cause outages
-- unclear lifecycle rules lead to inconsistent states
-- configuration issues are hard to diagnose without traceability
+In real-world systems, configuration changes can have a direct impact on system stability:
 
-ConfigVault addresses this by enforcing a **strict lifecycle** and explicit rules.
+- Activating an unvalidated configuration can introduce operational issues.
+- Uncontrolled state transitions can lead to inconsistent configurations.
+- Configuration history must be preserved to support traceability and rollback.
+- Concurrent changes can compromise configuration integrity.
+
+ConfigVault addresses these concerns by enforcing explicit lifecycle rules and maintaining version history.
+
+Example Use Case: SentinelOps
+
+Throughout this project, SentinelOps is used as a fictional security monitoring platform.
+
+SentinelOps manages several configuration domains, including:
+
+sentinel.camera.health: camera health monitoring settings.
+
+sentinel.alerts.rules: alert detection and notification rules.
+
+sentinel.access.policies: access control policies.
+
+sentinel.storage.retention: video archive retention settings.
+
+ConfigVault manages the lifecycle and version history of these configurations.
+
+For example, when a new version of sentinel.camera.health is activated, the previously active version is automatically archived, preserving the configuration history.
 
 ---
 
 ## Core Domain
 
+### Configuration Versioning
+
+Each configuration is identified by a `Key` and a `VersionNumber`.
+
+The configuration content is stored as a JSON object, allowing the system to manage configuration data without coupling the domain model to a specific JSON schema.
+
 ### Configuration Lifecycle
 
-A configuration version follows this lifecycle:
+A configuration version follows the following lifecycle:
 
+```text
+                 ┌──────────┐
+                 │  Draft   │
+                 └────┬─────┘
+                      │
+             ┌────────┴────────┐
+             ▼                 ▼
+        ┌──────────┐      ┌──────────┐
+        │ Approved │      │ Rejected │
+        └────┬─────┘      └──────────┘
+             │
+             ▼
+        ┌──────────┐
+        │  Active  │
+        └────┬─────┘
+             │
+             ▼
+        ┌──────────┐
+        │ Archived │
+        └──────────┘
+```
 
-Rules enforced by the domain:
-- a configuration always starts as `Draft`
-- only an `Approved` configuration can be activated
-- an `Active` configuration can be archived
-- invalid transitions are rejected explicitly
+Domain rules include:
 
-All rules live inside the **domain model**, not in the API.
+- A configuration version starts as `Draft`.
+- Only a `Draft` version can be approved.
+- Only an `Approved` version can be activated.
+- A `Draft` or `Approved` version can be rejected.
+- Only an `Active` version can be archived.
+- Only one version per configuration `Key` can be active at a time.
+- Only one pending version (`Draft` or `Approved`) can exist per `Key`.
+
+Invalid state transitions are explicitly rejected by the domain model.
 
 ---
 
 ## Architecture
 
-The project follows a layered architecture inspired by DDD:
+The project follows a layered architecture inspired by Clean Architecture and DDD.
 
+```text
+ConfigVault
+│
+├── ConfigVault.Domain
+│   ├── ConfigVersion
+│   ├── ConfigStatus
+│   └── DomainException
+│
+├── ConfigVault.Application
+│   ├── Commands
+│   ├── Handlers
+│   └── Repository Interfaces
+│
+├── ConfigVault.Infrastructure
+│   ├── Persistence
+│   └── Repositories
+│
+└── ConfigVault.API
+    └── HTTP Endpoints
+```
+
+Responsibilities are separated by layer:
+
+- **Domain:** business rules, configuration lifecycle, and invariants.
+- **Application:** use cases and orchestration of domain operations.
+- **Infrastructure:** persistence and external technical concerns.
+- **API:** HTTP interface and request handling.
 
 The domain layer has no dependency on the API or infrastructure.
 
@@ -49,120 +127,127 @@ The domain layer has no dependency on the API or infrastructure.
 
 ## Persistence
 
-ConfigVault uses **EF Core** with **SQLite** to persist configuration versions.
+ConfigVault uses **Entity Framework Core** with **SQLite** for relational persistence.
 
-- the domain model (`ConfigVersion`) is mapped directly through `ConfigVaultDbContext`
-- the repository interface (`IConfigVersionRepository`) has two possible implementations:
-  - an in-memory repository (used initially)
-  - an EF Core repository (`EfCoreConfigVersionRepository`) backed by SQLite
+The persistence layer includes:
 
-The goal of this persistence layer is not to model a complex schema, but to validate that the domain model and architecture hold up once data is stored and reloaded.
+- `ConfigVaultDbContext` for database access and entity mapping.
+- `IConfigVersionRepository` as the persistence abstraction.
+- `EfCoreConfigVersionRepository` as the EF Core implementation.
+- Database migrations to manage schema evolution.
+
+The domain model is persisted directly, while business rules remain independent of EF Core.
+
+The persistence layer is designed to support configuration versioning and lifecycle operations without introducing unnecessary infrastructure complexity.
 
 ---
 
-## Logging
+## Application Layer
 
-Basic structured logging is implemented at the application layer using `ILogger<T>`.
+Application handlers implement the main configuration use cases:
 
-Logs capture:
-- the execution of application commands
-- successful lifecycle transitions
-- rejected operations (e.g. missing configuration or invalid state)
+- Create a configuration draft.
+- Approve a configuration version.
+- Activate an approved configuration version.
 
-The domain layer remains free of logging or infrastructure concerns.
+Handlers coordinate repository access, domain operations, logging, and cancellation.
+
+Time-dependent operations use the .NET `TimeProvider` abstraction to make timestamps explicit and improve testability.
 
 ---
 
 ## API Usage
 
-### Create a configuration
+The API exposes HTTP endpoints for configuration lifecycle operations.
 
-```bash
-curl -X POST http://localhost:5251/config-versions
+### Create a configuration draft
 
-Respone
+```http
+POST /config-versions
+```
 
-{
-  "id": "uuid",
-  "status": "Draft"
-}
-````
+Creates a new configuration version in `Draft` state.
 
-### Approve a configuration
+### Approve a configuration version
 
-```bash
-curl -X POST http://localhost:5251/config-versions/{id}/approve
+```http
+POST /config-versions/{id}/approve
+```
 
-Respone
+Transitions a `Draft` version to `Approved`.
 
-204 No Content
-````
+### Activate a configuration version
 
-### Activate a configuration
+```http
+POST /config-versions/{id}/activate
+```
 
-```bash
-curl -X POST http://localhost:5251/config-versions/{id}/activate
+Transitions an `Approved` version to `Active`.
 
-Respone
+### Retrieve a configuration version
 
-204 No Content
-````
+```http
+GET /config-versions/{id}
+```
 
-### Get configuration status
+Retrieves a configuration version by its identifier.
 
-```bash
-curl -X POST http://localhost:5251/config-versions/{id}/activate
+*Exact request payloads and response contracts may evolve as the API develops.*
 
-Respone
-
-204 No Content
-````
+---
 
 ## Error Handling
 
-Invalid operations are rejected explicitly by the domain:
-- activating a configuration that has not been approved
-- invalid state transitions
-- unknown configuration identifiers
+Business rule violations are represented by domain exceptions.
 
-Business rule violations are represented as domain exceptions and mapped to HTTP responses.
-The goal is to ensure **predictable failures** rather than silent or implicit behavior.
+Examples include:
+
+- Attempting to activate a version that has not been approved.
+- Attempting an invalid lifecycle transition.
+- Providing invalid configuration content.
+- Referencing an unknown configuration identifier.
+
+Domain exceptions are translated into appropriate HTTP responses by the API layer.
+
+The objective is to provide predictable failures instead of silent or implicit behavior.
 
 ---
 
 ## Testing
 
-The domain layer is covered by unit tests using xUnit.
+The project uses **xUnit** to test domain behavior and application use cases.
 
-Tests focus on:
-- valid and invalid state transitions
-- enforcement of domain invariants
+Testing focuses on:
 
-The API layer remains thin and delegates all business logic to the domain.
-Testing is centered on **behavior correctness**, not on exhaustive coverage.
+- Valid and invalid lifecycle transitions.
+- Domain invariant enforcement.
+- Configuration content validation.
+- Application handler behavior.
+- Persistence behavior as the EF Core implementation evolves.
+
+The goal is to validate behavior and correctness rather than maximize test count.
 
 ---
 
 ## Planned Improvements
 
-The following improvements are planned to strengthen the system from an operational perspective:
+The next development steps focus on completing the configuration lifecycle and strengthening persistence integrity:
 
-- structured logging of configuration lifecycle events
-- basic metrics (e.g. number of transitions, rejected operations)
-- improved traceability of configuration changes
-
-These additions aim to improve **observability** without increasing architectural complexity.
+- Complete the activation workflow, including archiving the previously active version.
+- Implement configuration rejection.
+- Enforce unique database constraints for active and pending versions.
+- Add integration tests for persistence and lifecycle workflows.
+- Improve configuration traceability and observability.
+- Build a lightweight React interface for configuration management and JSON editing.
 
 ---
 
 ## Project Status
 
-ConfigVault is currently in a **stable state**.
+<text>**In progress**</text>
 
-Future changes will focus on:
-- observability
-- documentation clarity
-- small refinements to existing behavior
+The core domain model and initial persistence implementation are in place.
 
-No feature expansion is planned beyond what is necessary to support these goals.
+Current development focuses on completing lifecycle operations, ensuring database integrity, and validating the application through integration tests.
 
+The project deliberately prioritizes architectural correctness and a clear separation of responsibilities over premature feature expansion.

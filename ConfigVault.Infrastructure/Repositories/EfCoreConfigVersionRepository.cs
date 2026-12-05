@@ -15,27 +15,34 @@ public class EfCoreConfigVersionRepository : IConfigVersionRepository
         _context = context;
     }
 
-    public ConfigVersion? Get(Guid id)
+    public async Task <ConfigVersion?> Get(Guid id, CancellationToken ct = default )
     {
-        return _context.ConfigVersions
-            .SingleOrDefault(v => v.Id == id);
+        return await _context.ConfigVersions
+            .SingleOrDefaultAsync(v => v.Id == id, ct);
     }
 
-    public void Save(ConfigVersion version)
+    public async Task Add(ConfigVersion version, CancellationToken ct = default)
     {
-        var exists = _context.ConfigVersions
-            .Any(v => v.Id == version.Id);
-
-        if (!exists)
-        {
-            _context.ConfigVersions.Add(version);
-        }
-        else
-        {
-            _context.ConfigVersions.Update(version);
-        }
-
-        _context.SaveChanges();
+        _context.ConfigVersions.Add(version);
+        await _context.SaveChangesAsync(ct);
     }
 
+    public async Task SaveChanges(CancellationToken ct = default)
+    {
+        await _context.SaveChangesAsync(ct);
+    }
+
+    public async Task<int?> GetBiggerVersionNumber(string key, CancellationToken ct)
+    {
+        return await _context.ConfigVersions
+        .Where(v => v.Key == key)
+        .Select(v => (int?)v.VersionNumber)
+        .MaxAsync(ct);
+    }
+
+    public async Task<bool> CheckIfVersionExistWithKey(string key, CancellationToken ct)
+    {
+        return  await _context.ConfigVersions
+        .AnyAsync(v => v.Key == key, ct);
+    }
 }
