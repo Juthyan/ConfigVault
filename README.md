@@ -163,7 +163,7 @@ The API exposes HTTP endpoints for configuration lifecycle operations.
 ### Create a configuration draft
 
 ```http
-POST /config-versions
+POST /config-versions/draft
 ```
 
 Creates a new configuration version in `Draft` state.
