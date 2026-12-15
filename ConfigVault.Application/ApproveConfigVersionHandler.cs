@@ -1,4 +1,4 @@
-using ConfigVault.Domain;
+using ConfigVault.Application.Exceptions;
 using Microsoft.Extensions.Logging;
 
 namespace ConfigVault.Application;
@@ -21,7 +21,7 @@ public class ApproveConfigVersionHandler(IConfigVersionRepository _repository, I
                command.ConfigVersionId
            );
 
-            throw new DomainException($"Config version {command.ConfigVersionId} not found.");
+            throw new NotFoundException($"Config version {command.ConfigVersionId} not found.");
         }
 
         version.Approve(_provider.GetUtcNow());

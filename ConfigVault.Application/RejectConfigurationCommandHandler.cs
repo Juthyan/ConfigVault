@@ -1,5 +1,4 @@
-using System.Runtime.CompilerServices;
-using ConfigVault.Domain;
+using ConfigVault.Application.Exceptions;
 using Microsoft.Extensions.Logging;
 
 namespace ConfigVault.Application;
@@ -8,7 +7,7 @@ public class RejectConfigurationCommandHandler(IConfigVersionRepository _reposit
 {
     public async Task Handle(RejectConfigurationCommand command, CancellationToken ct = default)
     {
-        var config = await _repository.Get(command.Id, ct) ?? throw new DomainException("Configuration version not found.");
+        var config = await _repository.Get(command.Id, ct) ?? throw new NotFoundException("Configuration version not found.");
         config.Reject(_provider.GetUtcNow());
         await _repository.SaveChanges(ct);
 
