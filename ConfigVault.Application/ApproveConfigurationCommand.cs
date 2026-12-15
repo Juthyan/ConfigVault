@@ -1,3 +1,3 @@
 namespace ConfigVault.Application;
 
-public record ApproveConfigVersionCommand(Guid ConfigVersionId);
+public sealed record ApproveConfigVersionCommand(Guid ConfigVersionId);

@@ -1,105 +1,142 @@
 # ConfigVault
 
+**ConfigVault** is a configuration versioning and management API built with C# and .NET 10.
+
+It provides a centralized way to create, validate, approve, activate, and track configuration versions. The project focuses on backend engineering concepts such as domain modeling, state transitions, data integrity, persistence, and reliability.
+
 ## Purpose
 
-ConfigVault is a backend-focused project built to practice **Clean Architecture**, **Domain-Driven Design (DDD)**, and **explicit state management** using C# and .NET.
+ConfigVault aims to solve a common problem in distributed applications: managing configuration changes safely over time.
 
-The project models a configuration versioning system where configuration changes follow a controlled lifecycle. Business rules are enforced within the domain model rather than being scattered across API endpoints or infrastructure code.
+Instead of modifying configuration values directly, ConfigVault stores immutable revisions and controls how they move through their lifecycle.
 
-The objective is to build a small but reliable system that emphasizes **correctness, traceability, and predictable behavior** over feature count.
+The project uses **SentinelOps**, a fictional security monitoring platform, as its reference use case.
 
----
+## Core Concepts
 
-## Problem
+### Configuration Identity
 
-In real-world systems, configuration changes can have a direct impact on system stability:
+A configuration is identified by its `Key`.
 
-- Activating an unvalidated configuration can introduce operational issues.
-- Uncontrolled state transitions can lead to inconsistent configurations.
-- Configuration history must be preserved to support traceability and rollback.
-- Concurrent changes can compromise configuration integrity.
+Each revision is represented by a `ConfigVersion` entity.
 
-ConfigVault addresses these concerns by enforcing explicit lifecycle rules and maintaining version history.
+- `Id`: uniquely identifies a configuration version.
+- `Key`: identifies the logical configuration.
+- `VersionNumber`: identifies the revision number.
+- `Content`: stores the configuration as JSON.
 
-Example Use Case: SentinelOps
+For example:
 
-Throughout this project, SentinelOps is used as a fictional security monitoring platform.
+- `sentinel.camera.health`
+- `sentinel.alerts.rules`
+- `sentinel.access.policies`
+- `sentinel.storage.retention`
 
-SentinelOps manages several configuration domains, including:
+### Configuration Content
 
-sentinel.camera.health: camera health monitoring settings.
+Configuration content is stored as an opaque JSON string.
 
-sentinel.alerts.rules: alert detection and notification rules.
+Validation rules include:
 
-sentinel.access.policies: access control policies.
+- Content must be valid JSON.
+- The root element must be a non-empty JSON object.
+- Maximum content size: 64 KB.
+- Content can only be modified while the version is in Draft.
 
-sentinel.storage.retention: video archive retention settings.
+ConfigVault validates the structure but does not interpret application-specific configuration properties.
 
-ConfigVault manages the lifecycle and version history of these configurations.
+## Configuration Lifecycle
 
-For example, when a new version of sentinel.camera.health is activated, the previously active version is automatically archived, preserving the configuration history.
-
----
-
-## Core Domain
-
-### Configuration Versioning
-
-Each configuration is identified by a `Key` and a `VersionNumber`.
-
-The configuration content is stored as a JSON object, allowing the system to manage configuration data without coupling the domain model to a specific JSON schema.
-
-### Configuration Lifecycle
-
-A configuration version follows the following lifecycle:
+Each configuration version follows a controlled lifecycle:
 
 ```text
-                 ┌──────────┐
-                 │  Draft   │
-                 └────┬─────┘
-                      │
-             ┌────────┴────────┐
-             ▼                 ▼
-        ┌──────────┐      ┌──────────┐
-        │ Approved │      │ Rejected │
-        └────┬─────┘      └──────────┘
-             │
-             ▼
-        ┌──────────┐
-        │  Active  │
-        └────┬─────┘
-             │
-             ▼
-        ┌──────────┐
-        │ Archived │
-        └──────────┘
+Draft ──────> Approved ──────> Active ──────> Archived
+  │                │
+  └──────> Rejected <────────┘
 ```
 
-Domain rules include:
+The lifecycle enforces the following rules:
 
-- A configuration version starts as `Draft`.
-- Only a `Draft` version can be approved.
-- Only an `Approved` version can be activated.
-- A `Draft` or `Approved` version can be rejected.
-- Only an `Active` version can be archived.
-- Only one version per configuration `Key` can be active at a time.
-- Only one pending version (`Draft` or `Approved`) can exist per `Key`.
+- Only Draft versions can be approved.
+- Only Approved versions can be activated.
+- Only Active versions can be archived.
+- Draft and Approved versions can be rejected.
+- Only one Active version can exist for a given Key.
+- Only one pending version (Draft or Approved) can exist for a given Key.
+- Activating a new version archives the previous Active version.
 
-Invalid state transitions are explicitly rejected by the domain model.
+Activation and archival of the previous version must be handled atomically.
 
----
+## Version Reliability
+
+Configuration lifecycle and operational reliability are two separate concepts.
+
+The lifecycle describes the state of a version, while reliability represents how trustworthy that version is in production.
+
+Each `ConfigVersion` has a reliability classification:
+
+| Value | Description |
+|---|---|
+| Unknown | Reliability has not yet been evaluated. |
+| Stable | The version is considered reliable. |
+| Unstable | The version has demonstrated reliability issues. |
+
+A version can be Active and Unstable, or Archived and Stable.
+
+New versions start with the `Unknown` classification.
+
+### Current Approach
+
+Reliability classification is currently mocked and assigned manually.
+
+This allows the rollback workflow to be implemented and tested without introducing a monitoring infrastructure prematurely.
+
+### Future Automation
+
+Reliability evaluation may eventually be automated using application execution metrics.
+
+The planned observability flow is:
+
+1. TaskOrchestrator instruments execution metrics using OpenTelemetry.
+2. Prometheus collects and stores those metrics.
+3. A reliability evaluation component analyzes execution results.
+4. The resulting classification is persisted in ConfigVault.
+
+## Rollback Strategy
+
+Rollback is designed around the latest known Stable version of a configuration.
+
+Rather than reactivating or modifying an existing historical version, ConfigVault creates a new version using the content of the latest Stable version.
+
+For example:
+
+| Version | Lifecycle | Reliability |
+|---|---|---|
+| V1 | Archived | Stable |
+| V2 | Active | Unstable |
+| V3 | Draft | Unknown |
+
+A rollback based on V1 creates a new revision:
+
+| Version | Lifecycle | Reliability |
+|---|---|---|
+| V4 | Draft | Unknown |
+
+This approach preserves the complete version history and ensures that every configuration change remains traceable.
+
+The rollback workflow and its activation rules are part of the planned implementation.
 
 ## Architecture
 
-The project follows a layered architecture inspired by Clean Architecture and DDD.
+The solution follows a layered architecture inspired by Clean Architecture and Domain-Driven Design.
 
 ```text
 ConfigVault
 │
 ├── ConfigVault.Domain
-│   ├── ConfigVersion
-│   ├── ConfigStatus
-│   └── DomainException
+│   ├── Entities
+│   ├── Enums
+│   └── Domain Exceptions
 │
 ├── ConfigVault.Application
 │   ├── Commands
@@ -108,146 +145,112 @@ ConfigVault
 │
 ├── ConfigVault.Infrastructure
 │   ├── Persistence
+│   ├── Entity Framework Core
 │   └── Repositories
 │
-└── ConfigVault.API
-    └── HTTP Endpoints
+└── ConfigVault.Api
+    └── Minimal API Endpoints
 ```
 
-Responsibilities are separated by layer:
+### Domain
 
-- **Domain:** business rules, configuration lifecycle, and invariants.
-- **Application:** use cases and orchestration of domain operations.
-- **Infrastructure:** persistence and external technical concerns.
-- **API:** HTTP interface and request handling.
+Contains business rules, entities, lifecycle transitions, validation, and domain exceptions.
 
-The domain layer has no dependency on the API or infrastructure.
+### Application
 
----
-
-## Persistence
-
-ConfigVault uses **Entity Framework Core** with **SQLite** for relational persistence.
-
-The persistence layer includes:
-
-- `ConfigVaultDbContext` for database access and entity mapping.
-- `IConfigVersionRepository` as the persistence abstraction.
-- `EfCoreConfigVersionRepository` as the EF Core implementation.
-- Database migrations to manage schema evolution.
-
-The domain model is persisted directly, while business rules remain independent of EF Core.
-
-The persistence layer is designed to support configuration versioning and lifecycle operations without introducing unnecessary infrastructure complexity.
-
----
-
-## Application Layer
-
-Application handlers implement the main configuration use cases:
-
-- Create a configuration draft.
-- Approve a configuration version.
-- Activate an approved configuration version.
-
-Handlers coordinate repository access, domain operations, logging, and cancellation.
-
-Time-dependent operations use the .NET `TimeProvider` abstraction to make timestamps explicit and improve testability.
-
----
-
-## API Usage
-
-The API exposes HTTP endpoints for configuration lifecycle operations.
-
-### Create a configuration draft
-
-```http
-POST /config-versions
-```
-
-Creates a new configuration version in `Draft` state.
-
-### Approve a configuration version
-
-```http
-POST /config-versions/{id}/approve
-```
-
-Transitions a `Draft` version to `Approved`.
-
-### Activate a configuration version
-
-```http
-POST /config-versions/{id}/activate
-```
-
-Transitions an `Approved` version to `Active`.
-
-### Retrieve a configuration version
-
-```http
-GET /config-versions/{id}
-```
-
-Retrieves a configuration version by its identifier.
-
-*Exact request payloads and response contracts may evolve as the API develops.*
-
----
-
-## Error Handling
-
-Business rule violations are represented by domain exceptions.
+Coordinates use cases through commands and handlers.
 
 Examples include:
 
-- Attempting to activate a version that has not been approved.
-- Attempting an invalid lifecycle transition.
-- Providing invalid configuration content.
-- Referencing an unknown configuration identifier.
+- Create a configuration draft.
+- Approve a configuration version.
+- Activate a configuration version.
+- Reject a pending version.
+- Create a new version from an existing configuration.
 
-Domain exceptions are translated into appropriate HTTP responses by the API layer.
+### Infrastructure
 
-The objective is to provide predictable failures instead of silent or implicit behavior.
+Implements persistence and repository interfaces using Entity Framework Core.
 
----
+### API
 
-## Testing
+Exposes application use cases through ASP.NET Core Minimal APIs.
 
-The project uses **xUnit** to test domain behavior and application use cases.
+## Technology Stack
 
-Testing focuses on:
+| Technology | Purpose |
+|---|---|
+| C# / .NET 10 | Backend platform |
+| ASP.NET Core Minimal API | HTTP API |
+| Entity Framework Core | ORM and persistence |
+| SQLite | Development database |
+| xUnit | Automated testing |
+| Git | Version control |
 
-- Valid and invalid lifecycle transitions.
-- Domain invariant enforcement.
-- Configuration content validation.
+PostgreSQL is a potential future persistence target for cloud deployment.
+
+## API Usage
+
+The API exposes configuration management operations.
+
+Illustrative endpoints:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/config-versions` | Create a new Draft |
+| POST | `/config-versions/{id}/approve` | Approve a version |
+| POST | `/config-versions/{id}/activate` | Activate a version |
+| GET | `/config-versions/{id}` | Retrieve a version |
+| GET | `/configurations/{key}/active` | Retrieve the active configuration |
+
+The active configuration endpoint is intended for HTTP Pull integration with consuming applications such as TaskOrchestrator.
+
+## Error Handling
+
+Business rule violations are represented through domain exceptions.
+
+The API translates application errors into appropriate HTTP responses.
+
+- `400 Bad Request`: invalid input or business rule violation.
+- `404 Not Found`: requested configuration version does not exist.
+- `409 Conflict`: concurrency conflict or conflicting state.
+
+## Testing Strategy
+
+The project uses automated tests at multiple levels.
+
+### Unit Tests
+
+- Domain validation.
+- Lifecycle transitions.
+- Date invariants.
 - Application handler behavior.
-- Persistence behavior as the EF Core implementation evolves.
+- Reliability classification.
+- Rollback version creation.
 
-The goal is to validate behavior and correctness rather than maximize test count.
+### Integration Tests
 
----
+- EF Core persistence.
+- Database constraints.
+- Configuration activation.
+- Previous active version archival.
+- Concurrent operations.
+- Complete configuration lifecycle.
 
-## Planned Improvements
+## Future Improvements
 
-The next development steps focus on completing the configuration lifecycle and strengthening persistence integrity:
-
-- Complete the activation workflow, including archiving the previously active version.
-- Implement configuration rejection.
-- Enforce unique database constraints for active and pending versions.
-- Add integration tests for persistence and lifecycle workflows.
-- Improve configuration traceability and observability.
-- Build a lightweight React interface for configuration management and JSON editing.
-
----
+- Automated reliability evaluation.
+- OpenTelemetry instrumentation for execution metrics.
+- Prometheus metrics collection.
+- PostgreSQL persistence.
+- AWS deployment (ECS Fargate, RDS).
+- Infrastructure as Code with Terraform.
+- CI/CD automation with GitHub Actions.
 
 ## Project Status
 
-<text>**In progress**</text>
+**ConfigVault is under active development.**
 
-The core domain model and initial persistence implementation are in place.
+The current priority is to complete a reliable backend with clear domain invariants, consistent persistence, and a fully tested configuration lifecycle.
 
-Current development focuses on completing lifecycle operations, ensuring database integrity, and validating the application through integration tests.
-
-The project deliberately prioritizes architectural correctness and a clear separation of responsibilities over premature feature expansion.
+Cloud deployment and automated observability are deliberately deferred until the core backend is stable.

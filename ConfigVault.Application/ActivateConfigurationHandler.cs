@@ -24,6 +24,18 @@ public class ActivateConfigVersionHandler(IConfigVersionRepository _repository, 
             throw new DomainException($"Config version {command.ConfigVersionId} not found.");
         }
 
+        var currentVersion = await _repository.GetCurrentActiveVersion(command.ConfigVersionId , ct);
+
+        currentVersion?.Archive(_provider.GetUtcNow());
+
+        if (currentVersion is not null)
+        { 
+            _logger.LogInformation(
+                "Version {VersionNumber} has been archived",
+                currentVersion?.VersionNumber
+            );
+        }
+        
         version.Activate(_provider.GetUtcNow());
         await _repository.SaveChanges(ct);
 

@@ -1,3 +1,3 @@
 namespace ConfigVault.Application;
 
-public record CreateDraftConfigurationCommand(string Key, string Content);
+public sealed record CreateDraftConfigurationCommand(string Key, string Content);

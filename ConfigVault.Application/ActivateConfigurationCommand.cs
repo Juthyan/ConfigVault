@@ -1,3 +1,3 @@
 namespace ConfigVault.Application;
 
-public record ActivateConfigVersionCommand(Guid ConfigVersionId, CancellationToken ct = default);
+public sealed record ActivateConfigVersionCommand(Guid ConfigVersionId);

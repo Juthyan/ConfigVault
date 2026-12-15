@@ -15,10 +15,18 @@ public class EfCoreConfigVersionRepository : IConfigVersionRepository
         _context = context;
     }
 
-    public async Task <ConfigVersion?> Get(Guid id, CancellationToken ct = default )
+    public async Task<ConfigVersion?> Get(Guid id, CancellationToken ct = default)
     {
         return await _context.ConfigVersions
             .SingleOrDefaultAsync(v => v.Id == id, ct);
+    }
+
+    public async Task<ConfigVersion?> GetCurrentActiveVersion(Guid id, CancellationToken ct = default)
+    {
+        return await _context.ConfigVersions
+            .SingleOrDefaultAsync(
+                v => v.Id == id && v.Status == ConfigStatus.Active,
+                ct);
     }
 
     public async Task Add(ConfigVersion version, CancellationToken ct = default)
@@ -42,7 +50,7 @@ public class EfCoreConfigVersionRepository : IConfigVersionRepository
 
     public async Task<bool> CheckIfVersionExistWithKey(string key, CancellationToken ct)
     {
-        return  await _context.ConfigVersions
+        return await _context.ConfigVersions
         .AnyAsync(v => v.Key == key, ct);
     }
 }
