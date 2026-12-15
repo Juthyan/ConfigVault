@@ -18,7 +18,8 @@ builder.Services.AddScoped<ApproveConfigVersionHandler>();
 builder.Services.AddScoped<ActivateConfigVersionHandler>();
 builder.Services.AddScoped<CreateDraftConfigurationCommandHandler>();
 builder.Services.AddScoped<RejectConfigurationCommandHandler>();
-builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddScoped<ArchiveConfigurationCommandHandler>();
+builder.Services.AddSingleton(TimeProvider.System);
 
 var app = builder.Build();
 
@@ -88,6 +89,20 @@ app.MapPost("/config-versions/{id:guid}/reject", async (Guid id, RejectConfigura
     try
     {
         var command = new RejectConfigurationCommand(id);
+        await handler.Handle(command, ct);
+        return Results.NoContent();
+    }
+    catch (DomainException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
+app.MapPost("/config-versions/{id:guid}/archive", async (Guid id, ArchiveConfigurationCommandHandler handler, CancellationToken ct) =>
+{
+    try
+    {
+        var command = new ArchiveConfigurationCommand(id);
         await handler.Handle(command, ct);
         return Results.NoContent();
     }
