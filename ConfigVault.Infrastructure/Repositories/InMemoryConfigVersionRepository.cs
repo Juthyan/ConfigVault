@@ -52,4 +52,16 @@ public class InMemoryConfigVersionRepository : IConfigVersionRepository
 
         return Task.FromResult(exists);
     }
+
+    public Task<ConfigVersion?> GetCurrentActiveVersion(
+    Guid id,
+    CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var version = _versions.SingleOrDefault(
+            v => v.Id == id && v.Status == ConfigStatus.Active);
+
+        return Task.FromResult(version);
+    }
 }

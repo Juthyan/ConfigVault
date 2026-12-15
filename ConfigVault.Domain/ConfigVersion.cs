@@ -58,13 +58,18 @@ public class ConfigVersion
         ArchivedAt = at;
     }
 
-    public void Reject()
+    public void Reject(DateTimeOffset at)
     {
-        if (Status != ConfigStatus.Active)
-            throw new DomainException("Only active configurations can be archived.");
+        if (Status != ConfigStatus.Draft && Status != ConfigStatus.Approved)
+            throw new DomainException("Only Draft or Approved configurations can be rejected.");
+
+        if (at < (Status == ConfigStatus.Draft ? CreatedAt : ApprovedAt))
+            throw new DomainException("Rejection date cannot be earlier than the previous transition.");
 
         Status = ConfigStatus.Rejected;
+        RejectedAt = at;
     }
+
     public static ConfigVersion CreateDraft(
         string key, string content, DateTimeOffset createdAt, int versionNumber = 0)
     {
